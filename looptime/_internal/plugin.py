@@ -108,6 +108,7 @@ We then apply the options, and activate the pre-patched running event loop.
 from __future__ import annotations
 
 import asyncio
+import warnings
 from typing import Any
 
 import _pytest.nodes
@@ -201,7 +202,12 @@ def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Any:
         # This can be ANY event loop of ANY declared scope of pytest-asyncio.
         policy = funcargs['event_loop_policy']
         try:
-            running_loop = policy.get_event_loop()
+            # In Python 3.12-3.13, in strict mode, in sync tests, this auto-creates a new event loop
+            # on the first use, but issues a warning, which escalates as an exception.
+            # Ignore it: the loop might be used by the sync test directly, has to be patched.
+            # This approach aligns the behavior in strict and relaxed (default) modes.
+            with warnings.catch_warnings(action="ignore", category=DeprecationWarning):
+                running_loop = policy.get_event_loop()
         except RuntimeError:  # a sync test with no loop set? not our business!
             # The test error should come on its own later, not from the handler of the RuntimeError.
             # Otherwise, the stacktraces are misleading, showing the RuntimeError for no reason.
