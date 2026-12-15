@@ -1,3 +1,7 @@
+import sys
+
+import pytest
+
 pytest_plugins = ["pytester"]
 
 
@@ -154,8 +158,45 @@ def test_sync_test_does_not_fail_on_loop_warnings_in_strict_mode(pytester):
         filterwarnings = ["error"]
     """)
     pytester.makepyfile("""
+        import pytest
+
+        @pytest.mark.looptime(True)
         def test_me():
             pass
+    """)
+    # Subprocess runner is critical: we need a clean state of the main thread without an event loop.
+    # Inline runner inherits the event loop created in the this (original) pytest process,
+    # so it does not go to the if-branch with that warning and reuses the pre-created event loop.
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(passed=1)
+
+
+def test_sync_test_without_looptime_does_not_auto_create_an_event_loop(pytester):
+    pytester.makepyfile("""
+        import pytest
+
+        @pytest.mark.looptime(False)
+        def test_me(event_loop_policy):
+            assert event_loop_policy._local._loop is None
+    """)
+    # Subprocess runner is critical: we need a clean state of the main thread without an event loop.
+    # Inline runner inherits the event loop created in the this (original) pytest process,
+    # so it does not go to the if-branch with that warning and reuses the pre-created event loop.
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(passed=1)
+
+
+# We do auto-create ONLY to align with the default behaviour of Python, we do not introduce our own.
+# Python 3.12-3.13 does auto-create the event loop, so we need to have it patched, so we create it.
+# Python 3.14+ explicitly prohibits implicit auto-creation, so do we.
+@pytest.mark.skipif(sys.version_info >= (3, 14), reason="explicitly prohibited in Python 3.14+")
+def test_sync_test_with_looptime_does_auto_create_an_event_loop_in_py312_313(pytester):
+    pytester.makepyfile("""
+        import pytest
+
+        @pytest.mark.looptime(True)
+        def test_me(event_loop_policy):
+            assert event_loop_policy._local._loop is not None
     """)
     # Subprocess runner is critical: we need a clean state of the main thread without an event loop.
     # Inline runner inherits the event loop created in the this (original) pytest process,
