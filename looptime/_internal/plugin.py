@@ -194,6 +194,12 @@ def pytest_fixture_setup(fixturedef: pytest.FixtureDef[Any], request: pytest.Fix
 @pytest.hookimpl(wrapper=True)
 def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Any:
 
+    # If not enabled/enforced for this test, even if the event loop is patched, let it run as usual.
+    # Must go first, so that we do not auto-create or patch the event loop if looptime is not used.
+    options: dict[str, Any] | None = _get_options(pyfuncitem)
+    if options is None:
+        return (yield)
+
     # Get the running loop from the pre-populated & pre-resolved fixtures (done in the setup stage).
     # This includes all the auto-used fixtures, but NOT the dynamic `getfixturevalue(…)` ones.
     # Alternatively, use the private `pyfuncitem._request.getfixturevalue(…)`, though this is hacky.
@@ -218,11 +224,6 @@ def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> Any:
     # The event loop is not patched? We are doomed to fail, so let it run somehow on its own.
     # This might happen if the custom event loop policy was set not by pytest-asyncio.
     if not isinstance(running_loop, loops.LoopTimeEventLoop):
-        return (yield)
-
-    # If not enabled/enforced for this test, even if the event loop is patched, let it run as usual.
-    options: dict[str, Any] | None = _get_options(pyfuncitem)
-    if options is None:
         return (yield)
 
     # Finally, if enabled/enforced, activate the magic and run the test in the compacted time mode.
