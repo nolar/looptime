@@ -144,3 +144,21 @@ def test_fixture_timeloop(testdir):
     """)
     result = testdir.runpytest()
     result.assert_outcomes(passed=1)
+
+
+# Relevant only for Python 3.12-3.13. In 3.14+, it raises a RuntimeError explicitly.
+def test_sync_test_does_not_fail_on_loop_warnings_in_strict_mode(pytester):
+    pytester.makepyprojecttoml("""
+        [tool.pytest.ini_options]
+        asyncio_default_fixture_loop_scope = "function"
+        filterwarnings = ["error"]
+    """)
+    pytester.makepyfile("""
+        def test_me():
+            pass
+    """)
+    # Subprocess runner is critical: we need a clean state of the main thread without an event loop.
+    # Inline runner inherits the event loop created in the this (original) pytest process,
+    # so it does not go to the if-branch with that warning and reuses the pre-created event loop.
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(passed=1)
