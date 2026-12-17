@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import time
 import warnings
 
@@ -137,16 +138,52 @@ def test_floating_point_precision_fixed(looptime_loop, start, sleep, expected_ti
     assert looptime_loop.time() == expected_time
 
 
+@pytest.mark.parametrize('start', [None, 0, 0.0, lambda: None, lambda: 0, lambda: 0.0])
+def test_fresh_loop_start_zero_or_none_starts_at_zero_without_warning(start):
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', category=looptime.TimeWarning)
+        with contextlib.closing(looptime.new_event_loop(start=start)) as loop:
+            assert loop.time() == 0.0
+
+
+@pytest.mark.parametrize('start', [None, 0, 0.0])
+def test_setup_at_zero_with_zero_or_none_does_not_warn(looptime_loop, start):
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', category=looptime.TimeWarning)
+        looptime_loop.setup_looptime(start=start)
+    assert looptime_loop.time() == 0.0
+
+
 def test_repeated_setup_keeps_the_time(looptime_loop):
     looptime_loop.setup_looptime(start=123)
     looptime_loop.setup_looptime()
     assert looptime_loop.time() == 123  # not zero
 
 
+@pytest.mark.parametrize('start', [None, lambda: None])
+def test_repeated_setup_with_start_none_keeps_advanced_time_without_warning(looptime_loop, start):
+    looptime_loop.run_until_complete(asyncio.sleep(10))
+    assert looptime_loop.time() == 10.0
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', category=looptime.TimeWarning)
+        looptime_loop.setup_looptime(start=start)
+    assert looptime_loop.time() == 10.0
+
+
 def test_forward_time_moves_works(looptime_loop):
     looptime_loop.setup_looptime(start=123)
     looptime_loop.setup_looptime(start=456)
     assert looptime_loop.time() == 456
+
+
+@pytest.mark.parametrize('start', [0, 0.0])
+def test_forward_time_move_to_zero_works_without_warning(start):
+    with contextlib.closing(looptime.new_event_loop(start=-10)) as loop:
+        assert loop.time() == -10.0
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', category=looptime.TimeWarning)
+            loop.setup_looptime(start=start)
+        assert loop.time() == 0.0
 
 
 def test_backward_time_moves_warns(looptime_loop):
@@ -156,6 +193,15 @@ def test_backward_time_moves_warns(looptime_loop):
     assert looptime_loop.time() == 123  # modified
 
 
+@pytest.mark.parametrize('start', [0, 0.0, lambda: 0, lambda: 0.0])
+def test_backward_time_move_to_zero_warns_and_resets(looptime_loop, start):
+    looptime_loop.run_until_complete(asyncio.sleep(10))
+    assert looptime_loop.time() == 10.0
+    with pytest.warns(looptime.TimeWarning, match=r"from 10\.0 to 0\.0"):
+        looptime_loop.setup_looptime(start=start)
+    assert looptime_loop.time() == 0.0
+
+
 def test_backward_time_moves_raises_and_keeps_the_time(looptime_loop):
     looptime_loop.setup_looptime(start=456)
     with pytest.raises(looptime.TimeWarning):
@@ -163,6 +209,16 @@ def test_backward_time_moves_raises_and_keeps_the_time(looptime_loop):
             warnings.filterwarnings('error', category=looptime.TimeWarning)
             looptime_loop.setup_looptime(start=123)
     assert looptime_loop.time() == 456  # unmodified
+
+
+@pytest.mark.parametrize('start', [0, 0.0])
+def test_backward_time_move_to_zero_raises_and_keeps_the_time(looptime_loop, start):
+    looptime_loop.run_until_complete(asyncio.sleep(10))
+    with pytest.raises(looptime.TimeWarning):
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', category=looptime.TimeWarning)
+            looptime_loop.setup_looptime(start=start)
+    assert looptime_loop.time() == 10.0  # unmodified
 
 
 # Issue #35: freezes forever with certain sleeps below resolution.

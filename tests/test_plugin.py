@@ -203,3 +203,87 @@ def test_sync_test_with_looptime_does_auto_create_an_event_loop_in_py312_313(pyt
     # so it does not go to the if-branch with that warning and reuses the pre-created event loop.
     result = pytester.runpytest_subprocess()
     result.assert_outcomes(passed=1)
+
+
+def test_shared_loop_start_none_vs_zero(pytester):
+    pytester.makepyprojecttoml("""
+        [tool.pytest.ini_options]
+        asyncio_default_fixture_loop_scope = "function"
+    """)
+    pytester.makepyfile("""
+        import asyncio
+        import pytest
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime
+        async def test_1_advance(looptime):
+            assert looptime == 0
+            await asyncio.sleep(10)
+            assert looptime == 10
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime
+        async def test_2_default_keeps_time(looptime):
+            assert looptime == 10
+            await asyncio.sleep(5)
+            assert looptime == 15
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime(start=None)
+        async def test_3_explicit_none_keeps_time(looptime):
+            assert looptime == 15
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime(start=0)
+        async def test_4_explicit_zero_resets_time(looptime):
+            assert looptime == 0
+            await asyncio.sleep(3)
+            assert looptime == 3
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime(start=0.0)
+        async def test_5_explicit_float_zero_resets_time(looptime):
+            assert looptime == 0
+    """)
+    result = pytester.runpytest()
+    result.assert_outcomes(passed=5, warnings=2)
+    result.stdout.fnmatch_lines([
+        "*TimeWarning: The time of the event loop moves backwards from 15.0 to 0.0*",
+        "*TimeWarning: The time of the event loop moves backwards from 3.0 to 0.0*",
+    ])
+
+
+def test_shared_loop_start_zero_fails_when_time_warning_is_error(pytester):
+    pytester.makepyprojecttoml("""
+        [tool.pytest.ini_options]
+        asyncio_default_fixture_loop_scope = "function"
+        filterwarnings = ["error::looptime.TimeWarning"]
+    """)
+    pytester.makepyfile("""
+        import asyncio
+        import pytest
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime
+        async def test_1_advance(looptime):
+            assert looptime == 0
+            await asyncio.sleep(10)
+            assert looptime == 10
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime(start=None)
+        async def test_2_start_none_passes(looptime):
+            assert looptime == 10
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime(start=0)
+        async def test_3_start_zero_fails(looptime):
+            assert looptime == 0
+
+        @pytest.mark.asyncio(loop_scope="module")
+        @pytest.mark.looptime
+        async def test_4_time_remains_unmodified(looptime):
+            assert looptime == 10
+    """)
+    result = pytester.runpytest()
+    result.assert_outcomes(passed=3, failed=1)

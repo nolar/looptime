@@ -106,7 +106,11 @@ class LoopTimeEventLoop(asyncio.BaseEventLoop):
             )
 
         self.__resolution_reciprocal: int = round(1/resolution)
-        self.__now: int = self.__time2int(new_time or old_time) or 0
+        self.__now: int = self.__time2int(
+            new_time if new_time is not None else
+            old_time if old_time is not None else
+            0.0
+        )
         self.__end: int | None = self.__time2int(end_time)
 
         self.__idle_timeout: int | None = self.__time2int(idle_timeout)
