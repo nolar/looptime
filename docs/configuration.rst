@@ -92,20 +92,25 @@ If it is a callable, it is invoked once per test to get the value:
 e.g., ``start=time.monotonic`` to align with the true time,
 or ``start=lambda: random.random() * 100`` to add some unpredictability.
 
-``None`` is treated the same as ``0.0``.
+The default is ``None``, which leaves the event loop's time untouched.
+For newly created (e.g., function-scoped) event loops, this starts at ``0.0``;
+for reusable (higher-scoped) event loops, it preserves the existing time
+and lets it grow monotonically across tests.
 
-The default is ``0.0``. For reusable event loops, the default is to keep
-the time untouched, which means ``0.0`` or the explicit value for the first test,
-but then an ever-increasing value for the second, third, and subsequent tests.
+An explicit numeric value (including ``0`` or ``0.0``) enforces that time
+on the event loop when the test starts. If this moves the loop time backwards
+(for example, ``start=0`` on a reused event loop whose time has already
+advanced), :class:`looptime.TimeWarning` is emitted.
 
 .. note::
     pytest-asyncio 1.0.0+ introduced event loops with higher scopes,
     e.g., class-, module-, package-, session-scoped event loops used in tests.
     Such event loops are reused, so their time continues growing through many tests.
-    However, if the test is explicitly configured with a start time,
-    that time is enforced on the event loop when the test function starts—
-    to satisfy the clearly declared intentions—even if the time moves backwards,
-    which goes against the nature of time itself (monotonically growing).
+    However, if the test is explicitly configured with a start time
+    (including ``start=0``), that time is enforced on the event loop when
+    the test function starts—to satisfy the clearly declared intentions—even
+    if the time moves backwards, which goes against the nature of time itself
+    (monotonically growing) and emits :class:`looptime.TimeWarning`.
     This might lead to surprises in time measurements outside of the test,
     e.g., in fixtures: code durations can become negative, or events can
     happen (falsely) before they are scheduled (loop-clock-wise). Be careful.
